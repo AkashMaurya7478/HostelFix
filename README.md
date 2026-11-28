@@ -126,11 +126,3 @@ com.cse226.hostelfix
 ```
 
 ---
-
-## 📚 Capstone Documentation
-
-- 📄 [Project Capstone Report](file:///e:/Android%20Hostel%20fix/PROJECT_REPORT.md): Comprehensive academic project report covering problem statement, architecture, schema, algorithms, and evaluation.
-- 🧪 [Testing Documentation](file:///e:/Android%20Hostel%20fix/TESTING.md): Unit test suite and end-to-end verification test cases.
-- 🚀 [Google Play Store Guide](file:///e:/Android%20Hostel%20fix/PLAY_STORE_GUIDE.md): Keystore signing, App Bundle (.aab) generation, and Play Console store listing instructions.
-- 🔒 [Firestore Security Rules](file:///e:/Android%20Hostel%20fix/firestore.rules): Role-based database authorization rules.
-- 📦 [Firebase Storage Rules](file:///e:/Android%20Hostel%20fix/storage.rules): Photo attachment validation rules.
