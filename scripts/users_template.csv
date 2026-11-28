@@ -1,0 +1,8 @@
+fullName,email,password,role,hostelName,blockNumber,roomNumber,phoneNumber
+Aarav Sharma,aarav.sharma@hostelfix.edu,Hostel@123,STUDENT,BH5,Block A,101,9876543201
+Priya Verma,priya.verma@hostelfix.edu,Hostel@123,STUDENT,Gargi Girls Hostel,Block B,205,9876543202
+Rohan Gupta,rohan.gupta@hostelfix.edu,Hostel@123,STUDENT,BH5,Block A,102,9876543203
+Sneha Patel,sneha.patel@hostelfix.edu,Hostel@123,STUDENT,Sarojini Girls Hostel,Block C,304,9876543204
+Dr. R. K. Verma,warden.bh5@hostelfix.edu,Hostel@123,WARDEN,BH5,Block A,1,9876543210
+Dr. Anita Singh,warden.gargi@hostelfix.edu,Hostel@123,WARDEN,Gargi Girls Hostel,Block B,1,9876543211
+Chief Admin,admin@hostelfix.edu,Admin@123,ADMIN,Campus Administration,Central,0,9876543299

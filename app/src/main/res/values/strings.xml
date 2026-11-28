@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">HostelFix</string>
+    <string name="app_tagline">Smart Hostel Complaint Management System</string>
+    <string name="default_notification_channel_name">HostelFix Updates</string>
+    <string name="default_notification_channel_desc">Status updates and assignments regarding your hostel complaints.</string>
+    <string name="title_activity_fused_location">FusedLocationActivity</string>
+</resources>
