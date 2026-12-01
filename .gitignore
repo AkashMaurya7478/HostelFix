@@ -19,3 +19,11 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.log
+
+# Firebase Functions & Secrets
+functions/node_modules/
+.env
+.env.*
+*.jks
+*.keystore
+*service-account*.json

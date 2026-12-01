@@ -31,6 +31,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Default FCM Notification Channel (used when app is closed/backgrounded) -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="hostelfix_updates_channel" />
+
         <!-- Firebase Messaging Service for push notifications -->
         <service
             android:name=".data.remote.HostelFixMessagingService"

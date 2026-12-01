@@ -19,16 +19,15 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PriorityHigh
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Card
@@ -45,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,21 +70,33 @@ fun WardenDashboardScreen(
     user: User?,
     viewModel: WardenViewModel,
     onNavigateToDetail: (String) -> Unit,
+    onNavigateToHistory: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
-    onNavigateToProfile: () -> Unit = {},
-    onLogout: () -> Unit
+    onNavigateToProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val pullToRefreshState = rememberPullToRefreshState()
 
-    LaunchedEffect(user?.hostelName) {
+    LaunchedEffect(user?.userId, user?.hostelName) {
         viewModel.initializeHostel(user?.hostelName ?: "")
+    }
+
+    if (pullToRefreshState.isRefreshing) {
+        LaunchedEffect(true) {
+            viewModel.refreshHostel()
+        }
+    }
+    LaunchedEffect(uiState.isRefreshing) {
+        if (!uiState.isRefreshing) {
+            pullToRefreshState.endRefresh()
+        }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Column(modifier = androidx.compose.ui.Modifier.clickable { onNavigateToProfile() }) {
+                    Column(modifier = Modifier.clickable { onNavigateToProfile() }) {
                         Text(
                             text = "Warden Block Portal",
                             style = MaterialTheme.typography.titleMedium,
@@ -96,10 +110,10 @@ fun WardenDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.initializeHostel(uiState.assignedHostel) }) {
+                    IconButton(onClick = onNavigateToHistory) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh",
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Resolved History",
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
@@ -117,13 +131,6 @@ fun WardenDashboardScreen(
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
-                    IconButton(onClick = onLogout) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Logout",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -132,11 +139,12 @@ fun WardenDashboardScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
+                .nestedScroll(pullToRefreshState.nestedScrollConnection)
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -249,7 +257,9 @@ fun WardenDashboardScreen(
                             icon = Icons.Default.CheckCircle,
                             containerColor = Color(0xFFC8E6C9),
                             contentColor = Color(0xFF2E7D32),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToHistory() }
                         )
                     }
                 }
@@ -343,7 +353,7 @@ fun WardenDashboardScreen(
                     )
                 }
 
-                // Status Filter Chips
+                // Status Filter Chips (Active statuses only; Resolved issues live in History)
                 item {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -353,29 +363,50 @@ fun WardenDashboardScreen(
                             FilterChip(
                                 selected = uiState.selectedStatusFilter == null,
                                 onClick = { viewModel.setStatusFilter(null) },
-                                label = { Text("All Statuses (${uiState.totalCount})") }
+                                label = { Text("All Active (${uiState.activeComplaints.size})") }
                             )
                         }
-                        ComplaintStatus.entries.forEach { status ->
-                            item {
-                                FilterChip(
-                                    selected = uiState.selectedStatusFilter == status,
-                                    onClick = { viewModel.setStatusFilter(status) },
-                                    label = { Text(status.displayName) }
-                                )
+                        ComplaintStatus.entries
+                            .filter { it != ComplaintStatus.RESOLVED }
+                            .forEach { status ->
+                                item {
+                                    FilterChip(
+                                        selected = uiState.selectedStatusFilter == status,
+                                        onClick = { viewModel.setStatusFilter(status) },
+                                        label = { Text(status.displayName) }
+                                    )
+                                }
                             }
-                        }
                     }
                 }
 
-                // Section Title
+                // Section Title + History Button
                 item {
-                    Text(
-                        text = "Block Complaints (${uiState.filteredComplaints.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Block Complaints (${uiState.filteredComplaints.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        TextButton(onClick = onNavigateToHistory) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "History (${uiState.resolvedCount})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
 
                 // List Items or Empty State
@@ -402,13 +433,13 @@ fun WardenDashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = "No complaints in ${uiState.selectedBlockFilter ?: "assigned hostel"}",
+                                    text = "No active complaints in ${uiState.selectedBlockFilter ?: "assigned hostel"}",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "All rooms in this block are operating smoothly with no open maintenance issues.",
+                                    text = "Resolved issues can be viewed in History. All active rooms are operating smoothly.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -429,6 +460,11 @@ fun WardenDashboardScreen(
                     Spacer(modifier = Modifier.height(32.dp))
                 }
             }
+
+            PullToRefreshContainer(
+                state = pullToRefreshState,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 }

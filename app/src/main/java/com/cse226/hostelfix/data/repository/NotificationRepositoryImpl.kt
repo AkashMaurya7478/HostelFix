@@ -37,8 +37,10 @@ class NotificationRepositoryImpl(
                     return@addSnapshotListener
                 }
                 val list = snapshot?.documents?.mapNotNull { doc ->
-                    doc.toObject(NotificationItem::class.java)?.let {
-                        if (it.notificationId.isBlank()) it.copy(notificationId = doc.id) else it
+                    doc.toObject(NotificationItem::class.java)?.let { item ->
+                        val resolvedRead = doc.getBoolean("isRead") ?: doc.getBoolean("read") ?: item.isRead
+                        // Always key by Firestore document ID so markAsRead updates the exact document.
+                        item.copy(notificationId = doc.id, isRead = resolvedRead)
                     }
                 }?.sortedByDescending { it.createdAt } ?: emptyList()
                 trySend(list)
@@ -49,6 +51,10 @@ class NotificationRepositoryImpl(
 
     override fun markAsRead(notificationId: String): Flow<Resource<Unit>> = flow {
         emit(Resource.Loading)
+        if (notificationId.isBlank()) {
+            emit(Resource.Error("Invalid notification ID."))
+            return@flow
+        }
         try {
             firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
                 .document(notificationId)
@@ -62,18 +68,29 @@ class NotificationRepositoryImpl(
 
     override fun markAllAsRead(userId: String): Flow<Resource<Unit>> = flow {
         emit(Resource.Loading)
+        if (userId.isBlank()) {
+            emit(Resource.Error("User not authenticated."))
+            return@flow
+        }
         try {
-            val unreadSnapshot = firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
+            val snapshot = firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
                 .whereEqualTo("userId", userId)
-                .whereEqualTo("isRead", false)
                 .get()
                 .await()
 
-            val batch = firestore.batch()
-            for (doc in unreadSnapshot.documents) {
-                batch.update(doc.reference, "isRead", true)
+            val unreadDocs = snapshot.documents.filter { doc ->
+                !(doc.getBoolean("isRead") ?: doc.getBoolean("read") ?: false)
             }
-            batch.commit().await()
+
+            if (unreadDocs.isNotEmpty()) {
+                unreadDocs.chunked(450).forEach { chunk ->
+                    val batch = firestore.batch()
+                    for (doc in chunk) {
+                        batch.update(doc.reference, "isRead", true)
+                    }
+                    batch.commit().await()
+                }
+            }
 
             emit(Resource.Success(Unit))
         } catch (e: Exception) {

@@ -3,12 +3,11 @@ package com.cse226.hostelfix.data.repository
 import android.net.Uri
 import com.cse226.hostelfix.data.model.Complaint
 import com.cse226.hostelfix.data.model.Feedback
-import com.cse226.hostelfix.data.model.UserRole
 import com.cse226.hostelfix.domain.model.Resource
 import com.cse226.hostelfix.domain.repository.ComplaintRepository
 import com.cse226.hostelfix.utils.Constants
+import com.cse226.hostelfix.utils.StaffNotificationHelper
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -67,118 +66,42 @@ class ComplaintRepositoryImpl(
                 .await()
 
             // In-app activity log for student (marked isRead=true so student is NOT buzzed for their own action)
-            val studentLog = mapOf(
-                "notificationId" to UUID.randomUUID().toString(),
-                "userId" to finalComplaint.studentId,
-                "complaintId" to finalComplaint.complaintId,
-                "title" to "Complaint Registered",
-                "message" to "Complaint #${finalComplaint.complaintId} (${finalComplaint.title}) has been registered.",
-                "createdAt" to System.currentTimeMillis(),
-                "isRead" to true
+            StaffNotificationHelper.sendNotification(
+                firestore = firestore,
+                userId = finalComplaint.studentId,
+                complaintId = finalComplaint.complaintId,
+                title = "Complaint Registered",
+                message = "Complaint #${finalComplaint.complaintId} (${finalComplaint.title}) has been registered.",
+                type = "COMPLAINT_SUBMITTED",
+                isRead = true
             )
-            firestore.collection(Constants.COLLECTION_NOTIFICATIONS).add(studentLog)
 
-            // Notify Wardens responsible for this hostel (heads-up notification pops on Warden's phone)
-            val targetWardenIds = mutableSetOf<String>()
-            try {
-                val wardenDocs = firestore.collection(Constants.COLLECTION_USERS)
-                    .whereEqualTo("role", UserRole.WARDEN.name)
-                    .get()
-                    .await()
-
-                for (doc in wardenDocs.documents) {
-                    val wardenHostel = doc.getString("hostelName") ?: ""
-                    if (wardenHostel.isBlank() || wardenHostel.equals(finalComplaint.hostel, ignoreCase = true)) {
-                        val wardenId = doc.getString("userId")?.ifBlank { null } ?: doc.id
-                        targetWardenIds.add(wardenId)
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("HostelFix", "Query users for wardens: ${e.message}")
-            }
-
-            // Fallback to staff directory in departments collection (readable by all users)
-            if (targetWardenIds.isEmpty()) {
-                try {
-                    val dirDoc = firestore.collection(Constants.COLLECTION_DEPARTMENTS)
-                        .document("staff_directory")
-                        .get()
-                        .await()
-                    if (dirDoc.exists()) {
-                        @Suppress("UNCHECKED_CAST")
-                        val list = dirDoc.get("wardenBh5Uids") as? List<String>
-                        list?.let { targetWardenIds.addAll(it) }
-                    }
-                } catch (_: Exception) { }
-            }
-
-            // Ultimate fallback to known warden IDs
-            if (targetWardenIds.isEmpty()) {
-                targetWardenIds.add("GehbRVbE4IdhxG6unXeGqmmGWOI2") // DR. R. K. Verma (akashmaurya8507@gmail.com)
-                targetWardenIds.add("KwWCYtcb26StvkCNwltgenslX3A3") // Dr. R. K. Verma (warden.bh5@hostelfix.edu)
-            }
-
+            // Notify Wardens responsible for this hostel
+            val targetWardenIds = StaffNotificationHelper.getTargetWardenIds(firestore, finalComplaint.hostel)
             for (wardenId in targetWardenIds) {
-                val wardenNotif = mapOf(
-                    "notificationId" to UUID.randomUUID().toString(),
-                    "userId" to wardenId,
-                    "complaintId" to finalComplaint.complaintId,
-                    "title" to "New Complaint #${finalComplaint.complaintId}",
-                    "message" to "[${finalComplaint.hostel} - Room ${finalComplaint.roomNumber}] ${finalComplaint.title} (${finalComplaint.category})",
-                    "createdAt" to System.currentTimeMillis(),
-                    "isRead" to false
+                StaffNotificationHelper.sendNotification(
+                    firestore = firestore,
+                    userId = wardenId,
+                    complaintId = finalComplaint.complaintId,
+                    title = "New Complaint #${finalComplaint.complaintId}",
+                    message = "[${finalComplaint.hostel} - Room ${finalComplaint.roomNumber}] ${finalComplaint.title} (${finalComplaint.category})",
+                    type = "NEW_COMPLAINT",
+                    isRead = false
                 )
-                firestore.collection(Constants.COLLECTION_NOTIFICATIONS).add(wardenNotif)
             }
 
-            // Notify Campus Administrators (heads-up notification pops on Admin's phone)
-            val targetAdminIds = mutableSetOf<String>()
-            try {
-                val adminDocs = firestore.collection(Constants.COLLECTION_USERS)
-                    .whereEqualTo("role", UserRole.ADMIN.name)
-                    .get()
-                    .await()
-
-                for (doc in adminDocs.documents) {
-                    val adminId = doc.getString("userId")?.ifBlank { null } ?: doc.id
-                    targetAdminIds.add(adminId)
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("HostelFix", "Query users for admins: ${e.message}")
-            }
-
-            // Fallback to staff directory in departments collection (readable by all users)
-            if (targetAdminIds.isEmpty()) {
-                try {
-                    val dirDoc = firestore.collection(Constants.COLLECTION_DEPARTMENTS)
-                        .document("staff_directory")
-                        .get()
-                        .await()
-                    if (dirDoc.exists()) {
-                        @Suppress("UNCHECKED_CAST")
-                        val list = dirDoc.get("adminUids") as? List<String>
-                        list?.let { targetAdminIds.addAll(it) }
-                    }
-                } catch (_: Exception) { }
-            }
-
-            // Ultimate fallback to known administrator IDs
-            if (targetAdminIds.isEmpty()) {
-                targetAdminIds.add("df1hH4X8zJOD8k5MGibkTdGB9zD2") // Chief Administrator (billathakur059@gmail.com)
-                targetAdminIds.add("i5u0A2GqnWOq6FE3UcHDaReCROS2") // Chief Admin (admin@hostelfix.edu)
-            }
-
+            // Notify Campus Administrators
+            val targetAdminIds = StaffNotificationHelper.getTargetAdminIds(firestore)
             for (adminId in targetAdminIds) {
-                val adminNotif = mapOf(
-                    "notificationId" to UUID.randomUUID().toString(),
-                    "userId" to adminId,
-                    "complaintId" to finalComplaint.complaintId,
-                    "title" to "New Complaint #${finalComplaint.complaintId}",
-                    "message" to "[${finalComplaint.hostel} - Room ${finalComplaint.roomNumber}] ${finalComplaint.title} (${finalComplaint.category})",
-                    "createdAt" to System.currentTimeMillis(),
-                    "isRead" to false
+                StaffNotificationHelper.sendNotification(
+                    firestore = firestore,
+                    userId = adminId,
+                    complaintId = finalComplaint.complaintId,
+                    title = "New Complaint #${finalComplaint.complaintId}",
+                    message = "[${finalComplaint.hostel} - Room ${finalComplaint.roomNumber}] ${finalComplaint.title} (${finalComplaint.category})",
+                    type = "NEW_COMPLAINT",
+                    isRead = false
                 )
-                firestore.collection(Constants.COLLECTION_NOTIFICATIONS).add(adminNotif)
             }
 
             emit(Resource.Success(finalComplaint))
@@ -291,6 +214,24 @@ class ComplaintRepositoryImpl(
             emit(Resource.Success(Unit))
         } catch (e: Exception) {
             emit(Resource.Error(e.localizedMessage ?: "Failed to send update."))
+        }
+    }
+
+    override fun deleteComplaint(complaintId: String): Flow<Resource<Unit>> = flow {
+        emit(Resource.Loading)
+        if (complaintId.isBlank()) {
+            emit(Resource.Error("Invalid complaint ID."))
+            return@flow
+        }
+        try {
+            firestore.collection(Constants.COLLECTION_COMPLAINTS)
+                .document(complaintId)
+                .delete()
+                .await()
+
+            emit(Resource.Success(Unit))
+        } catch (e: Exception) {
+            emit(Resource.Error(e.localizedMessage ?: "Failed to delete complaint."))
         }
     }
 }

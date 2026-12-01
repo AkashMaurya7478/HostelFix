@@ -19,17 +19,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,19 +43,27 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.cse226.hostelfix.data.model.Complaint
 import com.cse226.hostelfix.data.model.ComplaintStatus
 import com.cse226.hostelfix.data.model.User
 import com.cse226.hostelfix.presentation.components.ComplaintCard
@@ -67,11 +75,13 @@ fun StudentDashboardScreen(
     viewModel: StudentViewModel,
     onNavigateToSubmit: () -> Unit,
     onNavigateToTracking: (String) -> Unit,
+    onNavigateToHistory: () -> Unit = {},
     onNavigateToNotifications: () -> Unit,
-    onNavigateToProfile: () -> Unit = {},
-    onLogout: () -> Unit
+    onNavigateToProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val pullToRefreshState = rememberPullToRefreshState()
+    var complaintToDelete by remember { mutableStateOf<Complaint?>(null) }
 
     LaunchedEffect(user?.userId, user?.getEffectiveEmail()) {
         val uid = user?.userId?.ifBlank { null }
@@ -80,6 +90,43 @@ fun StudentDashboardScreen(
         if (uid.isNotBlank()) {
             viewModel.loadStudentComplaints(uid)
         }
+    }
+
+    if (pullToRefreshState.isRefreshing) {
+        LaunchedEffect(true) {
+            viewModel.refreshComplaints()
+        }
+    }
+    LaunchedEffect(uiState.isRefreshing) {
+        if (!uiState.isRefreshing) {
+            pullToRefreshState.endRefresh()
+        }
+    }
+
+    if (complaintToDelete != null) {
+        val target = complaintToDelete!!
+        AlertDialog(
+            onDismissRequest = { complaintToDelete = null },
+            title = { Text("Delete Complaint", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Are you sure you want to remove complaint #${target.complaintId} (\"${target.title}\")? This action cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteComplaint(target.complaintId)
+                        complaintToDelete = null
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { complaintToDelete = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -102,10 +149,10 @@ fun StudentDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.refreshComplaints() }) {
+                    IconButton(onClick = onNavigateToHistory) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh",
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Resolved History",
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
@@ -120,13 +167,6 @@ fun StudentDashboardScreen(
                         Icon(
                             imageVector = Icons.Default.AccountCircle,
                             contentDescription = "My Profile & Details",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                    IconButton(onClick = onLogout) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Logout",
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
@@ -155,11 +195,12 @@ fun StudentDashboardScreen(
             }
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
+                .nestedScroll(pullToRefreshState.nestedScrollConnection)
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -218,7 +259,9 @@ fun StudentDashboardScreen(
                             icon = Icons.Default.CheckCircle,
                             containerColor = Color(0xFFC8E6C9),
                             contentColor = Color(0xFF2E7D32),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToHistory() }
                         )
                     }
                 }
@@ -243,7 +286,7 @@ fun StudentDashboardScreen(
                     )
                 }
 
-                // Filter Chips
+                // Filter Chips (Active statuses only; Resolved issues live in History)
                 item {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -253,7 +296,7 @@ fun StudentDashboardScreen(
                             FilterChip(
                                 selected = uiState.selectedStatusFilter == null,
                                 onClick = { viewModel.setStatusFilter(null) },
-                                label = { Text("All (${uiState.totalCount})") },
+                                label = { Text("All (${uiState.activeComplaints.size})") },
                                 colors = FilterChipDefaults.filterChipColors()
                             )
                         }
@@ -273,22 +316,22 @@ fun StudentDashboardScreen(
                         }
                         item {
                             FilterChip(
+                                selected = uiState.selectedStatusFilter == ComplaintStatus.ASSIGNED,
+                                onClick = { viewModel.setStatusFilter(ComplaintStatus.ASSIGNED) },
+                                label = { Text("Assigned") }
+                            )
+                        }
+                        item {
+                            FilterChip(
                                 selected = uiState.selectedStatusFilter == ComplaintStatus.IN_PROGRESS,
                                 onClick = { viewModel.setStatusFilter(ComplaintStatus.IN_PROGRESS) },
                                 label = { Text("In Progress") }
                             )
                         }
-                        item {
-                            FilterChip(
-                                selected = uiState.selectedStatusFilter == ComplaintStatus.RESOLVED,
-                                onClick = { viewModel.setStatusFilter(ComplaintStatus.RESOLVED) },
-                                label = { Text("Resolved") }
-                            )
-                        }
                     }
                 }
 
-                // Section Header
+                // Section Header + History Button
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -296,11 +339,24 @@ fun StudentDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Recent Activity (${uiState.filteredComplaints.size})",
+                            text = "Active Complaints (${uiState.filteredComplaints.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                        TextButton(onClick = onNavigateToHistory) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "History (${uiState.resolvedCount})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
@@ -328,13 +384,21 @@ fun StudentDashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = if (uiState.complaints.isEmpty()) "No complaints reported yet" else "No matching complaints found",
+                                    text = if (uiState.activeComplaints.isEmpty()) "No active complaints" else "No matching complaints found",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = if (uiState.complaints.isEmpty()) "Tap the 'Report Issue' button below to file an incident." else "Try adjusting your search query or filters.",
+                                    text = if (uiState.activeComplaints.isEmpty()) {
+                                        if (uiState.resolvedCount > 0) {
+                                            "All reported issues are resolved! Tap History to review past resolutions."
+                                        } else {
+                                            "Tap the 'Report Issue' button below to file an incident."
+                                        }
+                                    } else {
+                                        "Try adjusting your search query or filters."
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -346,7 +410,8 @@ fun StudentDashboardScreen(
                     items(uiState.filteredComplaints, key = { it.complaintId }) { complaint ->
                         ComplaintCard(
                             complaint = complaint,
-                            onClick = { onNavigateToTracking(complaint.complaintId) }
+                            onClick = { onNavigateToTracking(complaint.complaintId) },
+                            onDeleteClick = { complaintToDelete = complaint }
                         )
                     }
                 }
@@ -356,6 +421,11 @@ fun StudentDashboardScreen(
                     Spacer(modifier = Modifier.height(72.dp))
                 }
             }
+
+            PullToRefreshContainer(
+                state = pullToRefreshState,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 }

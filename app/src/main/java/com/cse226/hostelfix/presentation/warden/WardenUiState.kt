@@ -9,12 +9,15 @@ import com.cse226.hostelfix.data.model.ComplaintStatus
  */
 data class WardenUiState(
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val assignedHostel: String = "",
     val complaints: List<Complaint> = emptyList(),
     val selectedBlockFilter: String? = null,
     val selectedStatusFilter: ComplaintStatus? = null,
     val selectedPriorityFilter: ComplaintPriority? = null,
     val searchQuery: String = "",
+    val isSendingMessage: Boolean = false,
+    val chatErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
 ) {
@@ -36,15 +39,21 @@ data class WardenUiState(
     val resolvedCount: Int
         get() = complaints.count { it.getComplaintStatus() == ComplaintStatus.RESOLVED }
 
+    val activeComplaints: List<Complaint>
+        get() = complaints.filter { it.getComplaintStatus() != ComplaintStatus.RESOLVED }
+
+    val resolvedComplaints: List<Complaint>
+        get() = complaints.filter { it.getComplaintStatus() == ComplaintStatus.RESOLVED }
+
     val highPriorityCount: Int
-        get() = complaints.count {
+        get() = activeComplaints.count {
             val priority = it.getComplaintPriority()
             val status = it.getComplaintStatus()
-            priority == ComplaintPriority.HIGH && status != ComplaintStatus.RESOLVED && status != ComplaintStatus.REJECTED
+            priority == ComplaintPriority.HIGH && status != ComplaintStatus.REJECTED
         }
 
     val filteredComplaints: List<Complaint>
-        get() = complaints.filter { complaint ->
+        get() = activeComplaints.filter { complaint ->
             val matchesBlock = selectedBlockFilter == null || complaint.block.equals(selectedBlockFilter, ignoreCase = true)
             val matchesStatus = selectedStatusFilter == null || complaint.getComplaintStatus() == selectedStatusFilter
             val matchesPriority = selectedPriorityFilter == null || complaint.getComplaintPriority() == selectedPriorityFilter

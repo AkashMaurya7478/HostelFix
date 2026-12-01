@@ -6,14 +6,13 @@ import com.cse226.hostelfix.data.model.ComplaintStatus
 import com.cse226.hostelfix.domain.model.Resource
 import com.cse226.hostelfix.domain.repository.WardenRepository
 import com.cse226.hostelfix.utils.Constants
+import com.cse226.hostelfix.utils.StaffNotificationHelper
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
-import java.util.UUID
 
 /**
  * Concrete implementation of WardenRepository scoped to assigned hostels and blocks.
@@ -83,18 +82,15 @@ class WardenRepositoryImpl(
 
             // Push notification to student (triggers heads-up notification on student's phone via NotificationSyncManager)
             if (studentId.isNotBlank()) {
-                val notificationData = mapOf(
-                    "notificationId" to UUID.randomUUID().toString(),
-                    "userId" to studentId,
-                    "complaintId" to complaintId,
-                    "title" to "Warden Updated Complaint Status",
-                    "message" to "Complaint #${complaintId} has been marked as ${newStatus.displayName} by your hostel warden.",
-                    "createdAt" to System.currentTimeMillis(),
-                    "isRead" to false
+                StaffNotificationHelper.sendNotification(
+                    firestore = firestore,
+                    userId = studentId,
+                    complaintId = complaintId,
+                    title = "Warden Updated Complaint Status",
+                    message = "Complaint #${complaintId} has been marked as ${newStatus.displayName} by your hostel warden.",
+                    type = "STATUS_UPDATED",
+                    isRead = false
                 )
-                firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
-                    .add(notificationData)
-                    .await()
             }
 
             emit(Resource.Success(Unit))
@@ -127,18 +123,15 @@ class WardenRepositoryImpl(
 
             // Push notification to student (triggers heads-up notification on student's phone via NotificationSyncManager)
             if (studentId.isNotBlank()) {
-                val notificationData = mapOf(
-                    "notificationId" to UUID.randomUUID().toString(),
-                    "userId" to studentId,
-                    "complaintId" to complaintId,
-                    "title" to "Maintenance Staff Assigned",
-                    "message" to "Your hostel warden assigned $department (Staff: $assignedToStaff) to #${complaintId}.",
-                    "createdAt" to System.currentTimeMillis(),
-                    "isRead" to false
+                StaffNotificationHelper.sendNotification(
+                    firestore = firestore,
+                    userId = studentId,
+                    complaintId = complaintId,
+                    title = "Maintenance Staff Assigned",
+                    message = "Your hostel warden assigned $department (Staff: $assignedToStaff) to #${complaintId}.",
+                    type = "STAFF_ASSIGNED",
+                    isRead = false
                 )
-                firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
-                    .add(notificationData)
-                    .await()
             }
 
             emit(Resource.Success(Unit))

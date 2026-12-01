@@ -50,21 +50,33 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.cse226.hostelfix.data.model.ComplaintStatus
+import com.cse226.hostelfix.data.model.User
+import com.cse226.hostelfix.presentation.components.ComplaintChatCard
 import com.cse226.hostelfix.presentation.components.HostelFixButton
 import com.cse226.hostelfix.presentation.components.PriorityPill
 import com.cse226.hostelfix.presentation.components.StatusBadge
 import com.cse226.hostelfix.presentation.components.TimelineView
 import com.cse226.hostelfix.utils.DateUtils
+import com.google.firebase.auth.FirebaseAuth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminComplaintDetailScreen(
     complaintId: String,
+    currentUser: User?,
     viewModel: AdminViewModel,
     onNavigateBack: () -> Unit
 ) {
+    val uiState by viewModel.uiState.collectAsState()
     val complaintFlow = remember(complaintId) { viewModel.getComplaintStream(complaintId) }
     val complaint by complaintFlow.collectAsState(initial = null)
+    val messagesFlow = remember(complaintId) { viewModel.getChatMessagesStream(complaintId) }
+    val chatMessages by messagesFlow.collectAsState(initial = emptyList())
+
+    val currentUid = currentUser?.userId?.ifBlank { null }
+        ?: FirebaseAuth.getInstance().currentUser?.uid
+        ?: ""
 
     var showAssignDialog by remember { mutableStateOf(false) }
     var showStatusDialog by remember { mutableStateOf(false) }
@@ -456,6 +468,23 @@ fun AdminComplaintDetailScreen(
                         }
                     }
                 }
+
+                // Student-Admin-Warden Real-time Chat Box
+                ComplaintChatCard(
+                    messages = chatMessages,
+                    currentUserId = currentUid,
+                    isSending = uiState.isSendingMessage,
+                    errorMessage = uiState.chatErrorMessage,
+                    canSend = item.getComplaintStatus() != ComplaintStatus.REJECTED,
+                    onSendMessage = { message ->
+                        viewModel.sendChatMessage(
+                            complaint = item,
+                            senderId = currentUid,
+                            senderName = currentUser?.fullName?.ifBlank { null } ?: "Administrator",
+                            message = message
+                        )
+                    }
+                )
 
                 Spacer(modifier = Modifier.height(24.dp))
             }

@@ -10,6 +10,7 @@ import com.cse226.hostelfix.data.model.Feedback
  */
 data class AdminUiState(
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val complaints: List<Complaint> = emptyList(),
     val feedbackList: List<Feedback> = emptyList(),
     val selectedStatusFilter: ComplaintStatus? = null,
@@ -17,6 +18,8 @@ data class AdminUiState(
     val selectedPriorityFilter: ComplaintPriority? = null,
     val selectedHostelFilter: String? = null,
     val searchQuery: String = "",
+    val isSendingMessage: Boolean = false,
+    val chatErrorMessage: String? = null,
     val errorMessage: String? = null,
     val successMessage: String? = null
 ) {
@@ -38,18 +41,24 @@ data class AdminUiState(
     val resolvedCount: Int
         get() = complaints.count { it.getComplaintStatus() == ComplaintStatus.RESOLVED }
 
+    val activeComplaints: List<Complaint>
+        get() = complaints.filter { it.getComplaintStatus() != ComplaintStatus.RESOLVED }
+
+    val resolvedComplaints: List<Complaint>
+        get() = complaints.filter { it.getComplaintStatus() == ComplaintStatus.RESOLVED }
+
     val highPriorityCount: Int
-        get() = complaints.count {
+        get() = activeComplaints.count {
             val priority = it.getComplaintPriority()
             val status = it.getComplaintStatus()
-            priority == ComplaintPriority.HIGH && status != ComplaintStatus.RESOLVED && status != ComplaintStatus.REJECTED
+            priority == ComplaintPriority.HIGH && status != ComplaintStatus.REJECTED
         }
 
     val averageRating: Double
         get() = if (feedbackList.isEmpty()) 0.0 else feedbackList.map { it.rating }.average()
 
     val filteredComplaints: List<Complaint>
-        get() = complaints.filter { complaint ->
+        get() = activeComplaints.filter { complaint ->
             val matchesStatus = selectedStatusFilter == null || complaint.getComplaintStatus() == selectedStatusFilter
             val matchesCategory = selectedCategoryFilter == null || complaint.category.equals(selectedCategoryFilter, ignoreCase = true)
             val matchesPriority = selectedPriorityFilter == null || complaint.getComplaintPriority() == selectedPriorityFilter

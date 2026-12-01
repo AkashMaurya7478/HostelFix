@@ -11,12 +11,16 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
     function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
     function getUserRole() {
-      return getUserData().role;
+      return userDocExists() ? getUserData().role : "";
     }
 
     function isAdmin() {
@@ -49,14 +53,29 @@ service cloud.firestore {
       // Students can create a complaint under their own studentId
       allow create: if isAuthenticated() && request.resource.data.studentId == request.auth.uid;
       
-      // Admins and Wardens can update status, assignedTo, department, priority; 
-      // Students can update their complaint if still in SUBMITTED state (or cancel)
+      // Admins and Wardens can update status, assignedTo, department, priority;
+      // Students can update their complaint while still Submitted (or feedback after resolution)
       allow update: if isAuthenticated() && (
-        isWarden() || 
-        (resource.data.studentId == request.auth.uid && resource.data.status == "SUBMITTED")
+        isWarden() ||
+        (resource.data.studentId == request.auth.uid && resource.data.status in ["Submitted", "SUBMITTED", "Resolved", "RESOLVED"])
       );
-      
-      allow delete: if isAdmin();
+
+      // Admins or the reporting student can delete/remove a complaint
+      allow delete: if isAuthenticated() && (isAdmin() || resource.data.studentId == request.auth.uid);
+
+      // Two-way chat messages between the reporting student, wardens, and admins
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && (
+          isWarden() ||
+          (exists(/databases/$(database)/documents/complaints/$(complaintId)) &&
+           get(/databases/$(database)/documents/complaints/$(complaintId)).data.studentId == request.auth.uid)
+        );
+        allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid && (
+          isWarden() ||
+          (exists(/databases/$(database)/documents/complaints/$(complaintId)) &&
+           get(/databases/$(database)/documents/complaints/$(complaintId)).data.studentId == request.auth.uid)
+        );
+      }
     }
 
     // 3. Departments collection

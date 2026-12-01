@@ -17,14 +17,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.MeetingRoom
-import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,9 +33,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -50,16 +52,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.cse226.hostelfix.data.model.ComplaintStatus
 import com.cse226.hostelfix.data.model.User
+import com.cse226.hostelfix.presentation.components.ComplaintChatCard
 import com.cse226.hostelfix.presentation.components.HostelFixButton
 import com.cse226.hostelfix.presentation.components.PriorityPill
 import com.cse226.hostelfix.presentation.components.RatingDialog
 import com.cse226.hostelfix.presentation.components.StatusBadge
 import com.cse226.hostelfix.presentation.components.TimelineView
 import com.cse226.hostelfix.utils.DateUtils
+import com.google.firebase.auth.FirebaseAuth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,11 +72,47 @@ fun ComplaintTrackingScreen(
     viewModel: StudentViewModel,
     onNavigateBack: () -> Unit
 ) {
+    val uiState by viewModel.uiState.collectAsState()
     val complaintFlow = remember(complaintId) { viewModel.getComplaintStream(complaintId) }
     val complaint by complaintFlow.collectAsState(initial = null)
+    val messagesFlow = remember(complaintId) { viewModel.getChatMessagesStream(complaintId) }
+    val chatMessages by messagesFlow.collectAsState(initial = emptyList())
+
+    val currentUid = currentUser?.userId?.ifBlank { null }
+        ?: FirebaseAuth.getInstance().currentUser?.uid
+        ?: ""
+    val isReporter = complaint != null && currentUid.isNotBlank() && complaint!!.studentId == currentUid
 
     var showRatingDialog by remember { mutableStateOf(false) }
-    var additionalInfoText by remember { mutableStateOf("") }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    if (showDeleteDialog && complaint != null) {
+        val target = complaint!!
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete Complaint", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Are you sure you want to remove complaint #${target.complaintId}? This action cannot be undone.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteDialog = false
+                        viewModel.deleteComplaint(target.complaintId) {
+                            onNavigateBack()
+                        }
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -95,6 +134,17 @@ fun ComplaintTrackingScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    if (isReporter) {
+                        IconButton(onClick = { showDeleteDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Delete Complaint",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -412,57 +462,45 @@ fun ComplaintTrackingScreen(
                     }
                 }
 
-                // Student Additional Communication Section
-                if (item.getComplaintStatus() != ComplaintStatus.RESOLVED && item.getComplaintStatus() != ComplaintStatus.REJECTED) {
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                // Real-time Two-Way Complaint Chat with Warden & Admin
+                ComplaintChatCard(
+                    messages = chatMessages,
+                    currentUserId = currentUid,
+                    isSending = uiState.isSendingMessage,
+                    errorMessage = uiState.chatErrorMessage,
+                    canSend = item.getComplaintStatus() != ComplaintStatus.RESOLVED &&
+                        item.getComplaintStatus() != ComplaintStatus.REJECTED,
+                    onSendMessage = { message ->
+                        viewModel.sendChatMessage(
+                            complaint = item,
+                            senderId = currentUid,
+                            senderName = currentUser?.fullName?.ifBlank { null }
+                                ?: item.studentName.ifBlank { "Student" },
+                            message = message
+                        )
+                    }
+                )
+
+                // Delete / Remove Complaint Action (only for the student who reported it)
+                if (isReporter) {
+                    OutlinedButton(
+                        onClick = { showDeleteDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            Text(
-                                text = "Communicate Additional Information",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Add notes for the assigned maintenance staff (e.g. best time to visit room).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = additionalInfoText,
-                                onValueChange = { additionalInfoText = it },
-                                label = { Text("Enter message or note") },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = {
-                                            if (additionalInfoText.isNotBlank()) {
-                                                viewModel.addAdditionalInfo(item.complaintId, additionalInfoText)
-                                                additionalInfoText = ""
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.Send,
-                                            contentDescription = "Send update",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Remove / Delete Complaint",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 

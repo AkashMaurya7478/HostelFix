@@ -7,6 +7,7 @@ import com.cse226.hostelfix.data.model.Feedback
 import com.cse226.hostelfix.domain.model.Resource
 import com.cse226.hostelfix.domain.repository.AdminRepository
 import com.cse226.hostelfix.utils.Constants
+import com.cse226.hostelfix.utils.StaffNotificationHelper
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.channels.awaitClose
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.tasks.await
-import java.util.UUID
 
 /**
  * Concrete implementation of AdminRepository communicating with Firestore collections.
@@ -78,18 +78,15 @@ class AdminRepositoryImpl(
 
             // Generate notification for student (triggers heads-up notification on student's phone via NotificationSyncManager)
             if (studentId.isNotBlank()) {
-                val notificationData = mapOf(
-                    "notificationId" to UUID.randomUUID().toString(),
-                    "userId" to studentId,
-                    "complaintId" to complaintId,
-                    "title" to "Complaint Status Updated",
-                    "message" to "Complaint #${complaintId} status changed to ${newStatus.displayName} by administrator.",
-                    "createdAt" to System.currentTimeMillis(),
-                    "isRead" to false
+                StaffNotificationHelper.sendNotification(
+                    firestore = firestore,
+                    userId = studentId,
+                    complaintId = complaintId,
+                    title = "Complaint Status Updated",
+                    message = "Complaint #${complaintId} status changed to ${newStatus.displayName} by administrator.",
+                    type = "STATUS_UPDATED",
+                    isRead = false
                 )
-                firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
-                    .add(notificationData)
-                    .await()
             }
 
             emit(Resource.Success(Unit))
@@ -122,18 +119,15 @@ class AdminRepositoryImpl(
 
             // Generate notification for student (triggers heads-up notification on student's phone via NotificationSyncManager)
             if (studentId.isNotBlank()) {
-                val notificationData = mapOf(
-                    "notificationId" to UUID.randomUUID().toString(),
-                    "userId" to studentId,
-                    "complaintId" to complaintId,
-                    "title" to "Complaint Assigned",
-                    "message" to "Complaint #${complaintId} assigned to $department (Assigned: $assignedToStaff).",
-                    "createdAt" to System.currentTimeMillis(),
-                    "isRead" to false
+                StaffNotificationHelper.sendNotification(
+                    firestore = firestore,
+                    userId = studentId,
+                    complaintId = complaintId,
+                    title = "Complaint Assigned",
+                    message = "Complaint #${complaintId} assigned to $department (Assigned: $assignedToStaff).",
+                    type = "STAFF_ASSIGNED",
+                    isRead = false
                 )
-                firestore.collection(Constants.COLLECTION_NOTIFICATIONS)
-                    .add(notificationData)
-                    .await()
             }
 
             emit(Resource.Success(Unit))

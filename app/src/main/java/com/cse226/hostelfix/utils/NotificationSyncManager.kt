@@ -56,15 +56,18 @@ object NotificationSyncManager {
                             if (it.notificationId.isBlank()) it.copy(notificationId = change.document.id) else it
                         }
 
-                        val notifKey = if (item.notificationId.isNotBlank()) item.notificationId else change.document.id
+                        val notifKey = change.document.id
 
                         // A notification should trigger a heads-up alert if:
                         // 1. It arrived live while the app was already listening (!wasInitial)
                         // 2. OR it was created very recently (within the last 60 seconds)
                         val isRecent = (System.currentTimeMillis() - item.createdAt) < 60000L
+                        val alreadyShown = notifiedIds.contains(notifKey) ||
+                            NotificationPollWorker.isAlreadyNotified(context, notifKey)
 
-                        if ((!wasInitial || isRecent) && !notifiedIds.contains(notifKey)) {
+                        if ((!wasInitial || isRecent) && !alreadyShown) {
                             notifiedIds.add(notifKey)
+                            NotificationPollWorker.markAsNotified(context, notifKey)
                             Log.d(TAG, "Triggering heads-up notification: ${item.title}")
                             NotificationHelper.showNotification(
                                 context = context.applicationContext,
@@ -73,7 +76,7 @@ object NotificationSyncManager {
                                 complaintId = item.complaintId
                             )
                         } else {
-                            // Suppress historic notifications from hours/days ago
+                            // Suppress historic or already-shown notifications
                             notifiedIds.add(notifKey)
                         }
                     }

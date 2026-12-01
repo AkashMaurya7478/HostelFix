@@ -36,11 +36,23 @@ class ProfileViewModel(
         loadUserProfile()
     }
 
+    fun syncUser(authUser: User?) {
+        if (authUser != null) {
+            _uiState.update { it.copy(user = authUser, isLoading = false, errorMessage = null) }
+        } else if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser == null) {
+            _uiState.update { it.copy(user = null, isLoading = false) }
+            return
+        }
+        loadUserProfile()
+    }
+
     fun loadUserProfile() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+            if (_uiState.value.user == null) {
+                _uiState.update { it.copy(isLoading = true) }
+            }
             val user = authRepository.getCurrentUser()
-            _uiState.update { it.copy(isLoading = false, user = user) }
+            _uiState.update { it.copy(isLoading = false, user = user ?: it.user) }
         }
     }
 

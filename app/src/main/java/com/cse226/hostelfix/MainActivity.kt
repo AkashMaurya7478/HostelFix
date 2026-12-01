@@ -19,6 +19,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.cse226.hostelfix.navigation.HostelFixNavGraph
 import com.cse226.hostelfix.presentation.auth.AuthViewModel
 import com.cse226.hostelfix.presentation.theme.HostelFixTheme
+import com.cse226.hostelfix.utils.NotificationPollWorker
 import com.cse226.hostelfix.utils.NotificationSyncManager
 import kotlinx.coroutines.launch
 
@@ -51,14 +52,17 @@ class MainActivity : ComponentActivity() {
         }
 
         // Start real-time cross-device notification sync for the logged-in user
+        // Using CREATED keeps the listener alive even when the app is minimized in the background.
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repeatOnLifecycle(Lifecycle.State.CREATED) {
                 authViewModel.uiState.collect { state ->
                     val user = state.currentUser
                     if (user != null && user.userId.isNotBlank()) {
                         NotificationSyncManager.startListening(this@MainActivity, user.userId)
+                        NotificationPollWorker.schedule(this@MainActivity)
                     } else {
                         NotificationSyncManager.stopListening()
+                        NotificationPollWorker.cancel(this@MainActivity)
                     }
                 }
             }

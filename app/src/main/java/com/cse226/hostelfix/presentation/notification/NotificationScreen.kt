@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Info
@@ -35,6 +36,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.cse226.hostelfix.data.model.NotificationItem
 import com.cse226.hostelfix.utils.DateUtils
+import com.google.firebase.auth.FirebaseAuth
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,12 +66,26 @@ fun NotificationScreen(
     onNavigateToComplaint: (String) -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val effectiveUserId = userId.ifBlank {
+        FirebaseAuth.getInstance().currentUser?.uid ?: ""
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(userId) {
-        viewModel.loadNotifications(userId)
+    LaunchedEffect(effectiveUserId) {
+        if (effectiveUserId.isNotBlank()) {
+            viewModel.loadNotifications(effectiveUserId)
+        }
+    }
+
+    LaunchedEffect(uiState.errorMessage) {
+        uiState.errorMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearError()
+        }
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -97,7 +116,7 @@ fun NotificationScreen(
                 },
                 actions = {
                     if (uiState.unreadCount > 0) {
-                        TextButton(onClick = { viewModel.markAllAsRead(userId) }) {
+                        TextButton(onClick = { viewModel.markAllAsRead(effectiveUserId) }) {
                             Icon(imageVector = Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Mark All Read", style = MaterialTheme.typography.labelSmall)
@@ -158,8 +177,11 @@ fun NotificationScreen(
                     items(uiState.notifications, key = { it.notificationId }) { item ->
                         NotificationCard(
                             item = item,
+                            onMarkAsRead = { viewModel.markAsRead(item.notificationId) },
                             onClick = {
-                                viewModel.markAsRead(item.notificationId)
+                                if (!item.isRead) {
+                                    viewModel.markAsRead(item.notificationId)
+                                }
                                 if (item.complaintId.isNotBlank()) {
                                     onNavigateToComplaint(item.complaintId)
                                 }
@@ -175,6 +197,7 @@ fun NotificationScreen(
 @Composable
 private fun NotificationCard(
     item: NotificationItem,
+    onMarkAsRead: () -> Unit,
     onClick: () -> Unit
 ) {
     val containerColor = if (item.isRead) {
@@ -238,9 +261,11 @@ private fun NotificationCard(
                         text = item.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = if (item.isRead) FontWeight.SemiBold else FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
                     if (!item.isRead) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
@@ -260,11 +285,37 @@ private fun NotificationCard(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Text(
-                    text = DateUtils.formatDateTime(item.createdAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = DateUtils.formatDateTime(item.createdAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    )
+
+                    if (!item.isRead) {
+                        TextButton(
+                            onClick = onMarkAsRead,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Done,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Mark as read",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
     }

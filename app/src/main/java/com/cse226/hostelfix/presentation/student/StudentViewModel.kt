@@ -3,13 +3,19 @@ package com.cse226.hostelfix.presentation.student
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cse226.hostelfix.data.model.ChatMessage
 import com.cse226.hostelfix.data.model.Complaint
 import com.cse226.hostelfix.data.model.ComplaintStatus
 import com.cse226.hostelfix.data.model.User
+import com.cse226.hostelfix.data.model.UserRole
+import com.cse226.hostelfix.data.repository.ChatRepositoryImpl
 import com.cse226.hostelfix.data.repository.ComplaintRepositoryImpl
 import com.cse226.hostelfix.domain.model.Resource
+import com.cse226.hostelfix.domain.repository.ChatRepository
 import com.cse226.hostelfix.domain.repository.ComplaintRepository
 import com.cse226.hostelfix.domain.usecase.AnalyzeComplaintWithGeminiUseCase
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,10 +25,11 @@ import kotlinx.coroutines.launch
 
 /**
  * ViewModel managing Student operations: complaint lists, submission, tracking, feedback,
- * and Gemini AI complaint analysis.
+ * chat communication, deletion, and Gemini AI complaint analysis.
  */
 class StudentViewModel(
     private val complaintRepository: ComplaintRepository = ComplaintRepositoryImpl(),
+    private val chatRepository: ChatRepository = ChatRepositoryImpl(),
     private val analyzeWithGeminiUseCase: AnalyzeComplaintWithGeminiUseCase = AnalyzeComplaintWithGeminiUseCase()
 ) : ViewModel() {
 
@@ -30,6 +37,7 @@ class StudentViewModel(
     val uiState: StateFlow<StudentUiState> = _uiState.asStateFlow()
 
     private var currentStudentId: String = ""
+    private var complaintsJob: Job? = null
 
     init {
         // Auto-load on startup if user is authenticated in Firebase Auth
@@ -39,18 +47,30 @@ class StudentViewModel(
         }
     }
 
-    fun loadStudentComplaints(studentId: String = "") {
+    fun loadStudentComplaints(studentId: String = "", isRefresh: Boolean = false) {
         val resolvedId = studentId.ifBlank {
             currentStudentId.ifBlank {
                 com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: ""
             }
         }
-        if (resolvedId.isBlank()) return
+        if (resolvedId.isBlank()) {
+            if (isRefresh) _uiState.update { it.copy(isRefreshing = false) }
+            return
+        }
         currentStudentId = resolvedId
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
+        complaintsJob?.cancel()
+        complaintsJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = !isRefresh && it.complaints.isEmpty(),
+                    isRefreshing = isRefresh
+                )
+            }
+            if (isRefresh) {
+                delay(400)
+            }
             complaintRepository.getComplaintsForStudent(resolvedId).collect { list ->
-                _uiState.update { it.copy(isLoading = false, complaints = list) }
+                _uiState.update { it.copy(isLoading = false, isRefreshing = false, complaints = list) }
             }
         }
     }
@@ -60,7 +80,9 @@ class StudentViewModel(
             com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: ""
         }
         if (resolvedId.isNotBlank()) {
-            loadStudentComplaints(resolvedId)
+            loadStudentComplaints(resolvedId, isRefresh = true)
+        } else {
+            _uiState.update { it.copy(isRefreshing = false) }
         }
     }
 
@@ -189,6 +211,79 @@ class StudentViewModel(
 
     fun getComplaintStream(complaintId: String): Flow<Complaint?> {
         return complaintRepository.getComplaintById(complaintId)
+    }
+
+    fun getChatMessagesStream(complaintId: String): Flow<List<ChatMessage>> {
+        return chatRepository.getMessages(complaintId)
+    }
+
+    fun sendChatMessage(
+        complaint: Complaint,
+        senderId: String,
+        senderName: String,
+        message: String
+    ) {
+        if (message.isBlank()) return
+        viewModelScope.launch {
+            chatRepository.sendMessage(
+                complaint = complaint,
+                senderId = senderId,
+                senderName = senderName,
+                senderRole = UserRole.STUDENT.name,
+                message = message
+            ).collect { result ->
+                when (result) {
+                    is Resource.Loading -> {
+                        _uiState.update { it.copy(isSendingMessage = true, chatErrorMessage = null) }
+                    }
+                    is Resource.Success -> {
+                        _uiState.update {
+                            it.copy(
+                                isSendingMessage = false,
+                                chatErrorMessage = null,
+                                successMessage = "Message sent to warden & admin."
+                            )
+                        }
+                    }
+                    is Resource.Error -> {
+                        _uiState.update {
+                            it.copy(isSendingMessage = false, chatErrorMessage = result.message)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun deleteComplaint(complaintId: String, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            complaintRepository.deleteComplaint(complaintId).collect { result ->
+                when (result) {
+                    is Resource.Loading -> {
+                        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+                    }
+                    is Resource.Success -> {
+                        _uiState.update { state ->
+                            state.copy(
+                                isLoading = false,
+                                complaints = state.complaints.filterNot { it.complaintId == complaintId },
+                                successMessage = "Complaint #$complaintId removed."
+                            )
+                        }
+                        onDeleted()
+                    }
+                    is Resource.Error -> {
+                        _uiState.update {
+                            it.copy(isLoading = false, errorMessage = result.message)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearMessages() {
+        _uiState.update { it.copy(errorMessage = null, successMessage = null, chatErrorMessage = null) }
     }
 
     fun submitFeedback(

@@ -10,6 +10,7 @@ object Constants {
     const val COLLECTION_DEPARTMENTS = "departments"
     const val COLLECTION_NOTIFICATIONS = "notifications"
     const val COLLECTION_FEEDBACK = "feedback"
+    const val SUBCOLLECTION_MESSAGES = "messages"
 
     // Storage Paths
     const val STORAGE_COMPLAINT_IMAGES = "complaints"

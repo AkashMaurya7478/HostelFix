@@ -25,12 +25,14 @@ sealed class Screen(val route: String) {
 
     // Admin routes
     data object AdminDashboard : Screen("admin_dashboard")
+    data object AdminHistory : Screen("admin_history")
     data object AdminComplaintDetail : Screen("admin_complaint_detail/{complaintId}") {
         fun createRoute(complaintId: String): String = "admin_complaint_detail/$complaintId"
     }
 
     // Warden routes
     data object WardenDashboard : Screen("warden_dashboard")
+    data object WardenHistory : Screen("warden_history")
     data object WardenComplaintDetail : Screen("warden_complaint_detail/{complaintId}") {
         fun createRoute(complaintId: String): String = "warden_complaint_detail/$complaintId"
     }

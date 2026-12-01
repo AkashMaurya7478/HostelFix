@@ -19,25 +19,22 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PriorityHigh
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,18 +45,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cse226.hostelfix.data.model.ComplaintPriority
 import com.cse226.hostelfix.data.model.ComplaintStatus
 import com.cse226.hostelfix.data.model.User
@@ -72,17 +71,35 @@ fun AdminDashboardScreen(
     user: User?,
     viewModel: AdminViewModel,
     onNavigateToDetail: (String) -> Unit,
+    onNavigateToHistory: () -> Unit = {},
     onNavigateToNotifications: () -> Unit = {},
-    onNavigateToProfile: () -> Unit = {},
-    onLogout: () -> Unit
+    onNavigateToProfile: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val pullToRefreshState = rememberPullToRefreshState()
+
+    LaunchedEffect(user?.userId) {
+        if (!user?.userId.isNullOrBlank()) {
+            viewModel.loadAllData()
+        }
+    }
+
+    if (pullToRefreshState.isRefreshing) {
+        LaunchedEffect(true) {
+            viewModel.refreshData()
+        }
+    }
+    LaunchedEffect(uiState.isRefreshing) {
+        if (!uiState.isRefreshing) {
+            pullToRefreshState.endRefresh()
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Column(modifier = androidx.compose.ui.Modifier.clickable { onNavigateToProfile() }) {
+                    Column(modifier = Modifier.clickable { onNavigateToProfile() }) {
                         Text(
                             text = "Admin Management Portal",
                             style = MaterialTheme.typography.titleMedium,
@@ -96,10 +113,10 @@ fun AdminDashboardScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.loadAllData() }) {
+                    IconButton(onClick = onNavigateToHistory) {
                         Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Refresh",
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Resolved History",
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
@@ -117,13 +134,6 @@ fun AdminDashboardScreen(
                             tint = MaterialTheme.colorScheme.onPrimary
                         )
                     }
-                    IconButton(onClick = onLogout) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Logout",
-                            tint = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
@@ -132,11 +142,12 @@ fun AdminDashboardScreen(
             )
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(innerPadding)
+                .nestedScroll(pullToRefreshState.nestedScrollConnection)
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -249,7 +260,9 @@ fun AdminDashboardScreen(
                             icon = Icons.Default.CheckCircle,
                             containerColor = Color(0xFFC8E6C9),
                             contentColor = Color(0xFF2E7D32),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { onNavigateToHistory() }
                         )
                     }
                 }
@@ -346,18 +359,20 @@ fun AdminDashboardScreen(
                                 FilterChip(
                                     selected = uiState.selectedStatusFilter == null,
                                     onClick = { viewModel.setStatusFilter(null) },
-                                    label = { Text("All (${uiState.totalCount})") }
+                                    label = { Text("All (${uiState.activeComplaints.size})") }
                                 )
                             }
-                            ComplaintStatus.entries.forEach { status ->
-                                item {
-                                    FilterChip(
-                                        selected = uiState.selectedStatusFilter == status,
-                                        onClick = { viewModel.setStatusFilter(status) },
-                                        label = { Text(status.displayName) }
-                                    )
+                            ComplaintStatus.entries
+                                .filter { it != ComplaintStatus.RESOLVED }
+                                .forEach { status ->
+                                    item {
+                                        FilterChip(
+                                            selected = uiState.selectedStatusFilter == status,
+                                            onClick = { viewModel.setStatusFilter(status) },
+                                            label = { Text(status.displayName) }
+                                        )
+                                    }
                                 }
-                            }
                         }
                     }
                 }
@@ -396,7 +411,7 @@ fun AdminDashboardScreen(
                     }
                 }
 
-                // Section Title
+                // Section Title + History Button
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -404,11 +419,24 @@ fun AdminDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Complaints (${uiState.filteredComplaints.size})",
+                            text = "Active Complaints (${uiState.filteredComplaints.size})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                        TextButton(onClick = onNavigateToHistory) {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "History (${uiState.resolvedCount})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
@@ -436,13 +464,13 @@ fun AdminDashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = "No complaints matching filters",
+                                    text = "No active complaints matching filters",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Try clearing search queries or switching filter chips.",
+                                    text = "Resolved issues are available in History. Try clearing search queries or switching filter chips.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -463,6 +491,11 @@ fun AdminDashboardScreen(
                     Spacer(modifier = Modifier.height(32.dp))
                 }
             }
+
+            PullToRefreshContainer(
+                state = pullToRefreshState,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 }

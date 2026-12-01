@@ -32,4 +32,6 @@ interface ComplaintRepository {
         complaintId: String,
         additionalInfo: String
     ): Flow<Resource<Unit>>
+
+    fun deleteComplaint(complaintId: String): Flow<Resource<Unit>>
 }

@@ -6,11 +6,13 @@ import com.cse226.hostelfix.data.model.UserRole
 import com.cse226.hostelfix.data.repository.AuthRepositoryImpl
 import com.cse226.hostelfix.domain.model.Resource
 import com.cse226.hostelfix.domain.repository.AuthRepository
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 /**
  * ViewModel managing Authentication states, role checks, and student registration.
@@ -31,6 +33,20 @@ class AuthViewModel(
             val user = authRepository.getCurrentUser()
             if (user != null) {
                 _uiState.update { it.copy(currentUser = user, selectedRole = user.getUserRole()) }
+                syncFcmToken()
+            }
+        }
+    }
+
+    private fun syncFcmToken() {
+        viewModelScope.launch {
+            try {
+                val token = FirebaseMessaging.getInstance().token.await()
+                if (token.isNotBlank()) {
+                    authRepository.updateFcmToken(token)
+                }
+            } catch (_: Exception) {
+                // Non-critical if Play Services / network unavailable
             }
         }
     }
@@ -69,6 +85,7 @@ class AuthViewModel(
                                     errorMessage = null
                                 )
                             }
+                            syncFcmToken()
                         }
                     }
                     is Resource.Error -> {
@@ -126,6 +143,7 @@ class AuthViewModel(
                                 successMessage = "Registration successful! Welcome to HostelFix."
                             )
                         }
+                        syncFcmToken()
                     }
                     is Resource.Error -> {
                         _uiState.update {
