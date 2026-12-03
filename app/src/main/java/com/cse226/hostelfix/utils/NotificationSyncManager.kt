@@ -60,8 +60,8 @@ object NotificationSyncManager {
 
                         // A notification should trigger a heads-up alert if:
                         // 1. It arrived live while the app was already listening (!wasInitial)
-                        // 2. OR it was created very recently (within the last 60 seconds)
-                        val isRecent = (System.currentTimeMillis() - item.createdAt) < 60000L
+                        // 2. OR it was created recently (within the last 5 minutes) and not yet shown
+                        val isRecent = (System.currentTimeMillis() - item.createdAt) < 300000L
                         val alreadyShown = notifiedIds.contains(notifKey) ||
                             NotificationPollWorker.isAlreadyNotified(context, notifKey)
 

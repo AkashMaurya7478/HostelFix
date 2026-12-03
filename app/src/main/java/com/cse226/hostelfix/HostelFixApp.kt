@@ -40,11 +40,24 @@ class HostelFixApp : Application() {
 
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager?.createNotificationChannel(channel)
+
+            val syncChannel = NotificationChannel(
+                SYNC_CHANNEL_ID,
+                "Background Alert Sync",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Keeps real-time complaint notifications active when the app is closed."
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+            notificationManager?.createNotificationChannel(syncChannel)
         }
     }
 
     companion object {
         const val NOTIFICATION_CHANNEL_ID = "hostelfix_updates_channel"
+        const val SYNC_CHANNEL_ID = "hostelfix_sync_channel"
         lateinit var instance: HostelFixApp
             private set
     }
