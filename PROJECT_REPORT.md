@@ -4,8 +4,9 @@
 **Course Code**: CSE226 (Mobile Application Development)  
 **Project Title**: HostelFix – Smart Hostel Complaint Management System  
 **Platform**: Android (Kotlin, Jetpack Compose, Material 3)  
-**Backend & Cloud Services**: Google Firebase (Authentication, Cloud Firestore, Cloud Storage, FCM)  
-**Artificial Intelligence Engine**: Google Gemini API (`gemini-1.5-flash`)  
+**Backend & Cloud Services**: Google Firebase (Authentication, Cloud Firestore, Cloud Storage, FCM, Cloud Functions)  
+**Background Sync**: Android Foreground Service (`dataSync`) & WorkManager (`2.9.0`)  
+**Artificial Intelligence Engine**: Google Gemini API (`gemini-1.5-flash` / `gemini-2.0-flash` with semantic fallback)  
 
 ---
 
@@ -13,7 +14,7 @@
 
 In university hostel environments, facility maintenance complaints—such as water leakage, electrical failures, furniture breakage, Wi-Fi outages, and sanitation concerns—are predominantly logged through manual paper registers or uncoordinated messaging channels. These traditional approaches suffer from poor visibility, delayed resolution, lack of accountability, and zero safety guidance for resident students during emergencies.
 
-**HostelFix** is a smart, full-stack Android application designed to modernize and centralize hostel complaint management. Built using modern Android development practices (Kotlin, Jetpack Compose, Material 3, and Clean Architecture with MVVM), HostelFix provides dedicated role-based portals for **Students**, **Hostel Wardens**, and **Central Administrators**. Crucially, the platform features a genuine AI integration using the **Google Gemini Generative AI SDK (`gemini-1.5-flash`)**, which automatically inspects incident descriptions to identify categories, estimate urgency, recommend maintenance wings, generate summaries, and provide immediate safety and troubleshooting instructions to students.
+**HostelFix** is a smart, full-stack Android application designed to modernize and centralize hostel complaint management. Built using modern Android development practices (Kotlin, Jetpack Compose, Material 3, and Clean Architecture with MVVM), HostelFix provides dedicated role-based portals for **Students**, **Hostel Wardens**, and **Central Administrators**. The platform features AI triage using the **Google Gemini API**, real-time two-way complaint chat between students and staff, pull-to-refresh active dashboards paired with dedicated Resolved History screens, and reliable closed-app notifications.
 
 ---
 
@@ -38,10 +39,10 @@ In university hostel environments, facility maintenance complaints—such as wat
 | **Architecture Pattern** | Clean Architecture + MVVM | Strict separation into `presentation`, `domain`, and `data` layers ensuring modularity, testability, and maintainability. |
 | **Concurrency & Async** | Kotlin Coroutines & StateFlow | Non-blocking asynchronous I/O and reactive unidirectional data flow (UDF). |
 | **Authentication** | Firebase Authentication | Secure email/password verification and identity management. |
-| **Cloud Database** | Cloud Firestore | NoSQL document database providing real-time snapshot listeners for instant multi-user synchronization. |
+| **Cloud Database** | Cloud Firestore | NoSQL document database providing real-time snapshot listeners for instant multi-user synchronization (with built-in SDK offline cache; no Room/SQLite DB required). |
 | **Media Storage** | Firebase Storage | Scalable cloud bucket for incident photo attachments and user avatars. |
-| **Push Notifications** | Firebase Cloud Messaging (FCM) | Low-latency system-level heads-up notifications with deep-linking intents. |
-| **Generative AI** | Google Gemini API (`gemini-1.5-flash`) | Industry-leading speed and reasoning capability for natural language facility triage and structured JSON extraction. |
+| **Notifications & Background Sync** | FCM + `HostelFixSyncService` + WorkManager (`2.9.0`) | Sticky `dataSync` foreground service + WorkManager periodic polling + FCM service (`HostelFixMessagingService`) and Cloud Function (`functions/index.js`) for reliable alerts even when the app is closed. |
+| **Generative AI** | Google Gemini REST API + Semantic Fallback | Natural language facility triage, structured JSON extraction, and offline-resilient semantic fallback in `GeminiAiService`. |
 
 ---
 
@@ -56,10 +57,12 @@ In university hostel environments, facility maintenance complaints—such as wat
 │   - LoginScreen         - StudentDashboard     - AdminDashboard │
 │   - RegisterScreen      - SubmitComplaint      - ComplaintDetail│
 │   - ForgotPassword      - ComplaintTracking    - AssignDialog   │
+│                         - ResolvedHistory      - ResolvedHistory│
 │                                                                 │
-│   Warden Module         Notification Module    Profile Module   │
-│   - WardenDashboard     - NotificationScreen   - ProfileScreen  │
-│   - WardenDetail                                                │
+│   Warden Module         Notification Module    Shared Widgets   │
+│   - WardenDashboard     - NotificationScreen   - ComplaintCard  │
+│   - WardenDetail        - ProfileScreen        - ChatCard       │
+│   - ResolvedHistory                            - TimelineView   │
 └────────────────────────────────▲────────────────────────────────┘
                                  │ Observes UiState (StateFlow)
                                  │ Emits Events / Intent Actions
@@ -75,7 +78,7 @@ In university hostel environments, facility maintenance complaints—such as wat
 │   - AnalyzeComplaintWithGeminiUseCase                           │
 │   Domain Repository Contracts:                                  │
 │   - AuthRepository • ComplaintRepository • AdminRepository      │
-│   - WardenRepository • NotificationRepository                   │
+│   - WardenRepository • NotificationRepository • ChatRepository  │
 └────────────────────────────────▲────────────────────────────────┘
                                  │ Implements Repository Contracts
 ┌────────────────────────────────┴────────────────────────────────┐
@@ -83,11 +86,12 @@ In university hostel environments, facility maintenance complaints—such as wat
 │   Data Transfer Objects (DTOs) & Repositories:                  │
 │   - AuthRepositoryImpl • ComplaintRepositoryImpl                │
 │   - AdminRepositoryImpl • WardenRepositoryImpl                  │
-│   - NotificationRepositoryImpl • GeminiAiService                │
+│   - NotificationRepositoryImpl • ChatRepositoryImpl             │
+│   - GeminiAiService • StaffNotificationHelper                   │
 │                                                                 │
-│   Remote Services:                                              │
+│   Background & Remote Services:                                 │
 │   Firebase Auth │ Cloud Firestore │ Firebase Storage │ FCM SDK  │
-│   Google Gemini Generative AI SDK (0.9.0)                       │
+│   HostelFixSyncService │ NotificationPollWorker │ Cloud Funcs   │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -139,6 +143,20 @@ Core incident entity tracking problem details, photo links, and assignment metad
 }
 ```
 
+### 2b. `complaints/{complaintId}/messages/{messageId}` Subcollection
+Real-time two-way chat messages between the reporting student, hostel warden, and administrator.
+```json
+{
+  "messageId": "uuid_v4",
+  "complaintId": "HF-20261116-4821",
+  "senderId": "firebase_auth_uid",
+  "senderName": "Aarav Sharma",
+  "senderRole": "STUDENT", // "STUDENT" | "WARDEN" | "ADMIN"
+  "message": "Plumber can visit after 4 PM today.",
+  "createdAt": 1731773100000
+}
+```
+
 ### 3. `feedback/{feedbackId}` Collection
 Quality assurance ratings submitted by students upon ticket resolution.
 ```json
@@ -154,7 +172,7 @@ Quality assurance ratings submitted by students upon ticket resolution.
 ```
 
 ### 4. `notifications/{notificationId}` Collection
-In-app notification records for tracking events.
+In-app and push notification records keyed by deterministic document IDs (`isRead` mapped explicitly via `@PropertyName("isRead")`).
 ```json
 {
   "notificationId": "uuid_v4",
@@ -162,17 +180,20 @@ In-app notification records for tracking events.
   "complaintId": "HF-20261116-4821",
   "title": "Maintenance Staff Assigned",
   "message": "Your complaint has been assigned to Plumbing Department (Staff: Ramesh Kumar).",
-  "type": "ASSIGNED",
+  "type": "STAFF_ASSIGNED",
   "isRead": false,
   "createdAt": 1731773400000
 }
 ```
 
+### 5. `departments/{deptId}` Collection
+Stores staff directory fallback mappings (`staff_directory` with `wardenBh5Uids` and `adminUids`) used when dispatching notifications to hostel wardens and campus administrators.
+
 ---
 
-## 5. Genuine AI Complaint Analyzer Implementation
+## 5. AI Complaint Analyzer Implementation
 
-The AI integration uses Google's `gemini-1.5-flash` model via the **Google Generative AI Client SDK (`com.google.ai.client.generativeai`)**.
+The AI integration uses Google's Gemini REST API (`generativelanguage.googleapis.com`) across candidate Flash models in [GeminiAiService.kt](file:///e:/Android%20Hostel%20fix/app/src/main/java/com/cse226/hostelfix/data/remote/GeminiAiService.kt), with a resilient local semantic triage fallback if cloud endpoints are unreachable.
 
 ### System Prompt Engineering
 ```text
@@ -198,7 +219,7 @@ Provide output ONLY as a raw valid JSON object:
 ```
 
 ### Key AI Features Delivered:
-1. **Zero If-Else Heuristics**: Processing is conducted by the neural network, capable of understanding slang, multiple languages, and context.
+1. **Natural Language AI + Resilient Fallback**: Primary triage runs via Gemini cloud models capable of understanding context and natural language, with an automatic semantic triage fallback if cloud endpoints are unreachable.
 2. **Initial Safety Advice**: Warns students of potential hazards (e.g. *“Turn off room MCB breaker before touching switches”*, *“Shut off the angle stop valve”*).
 3. **Interactive Review**: The student can inspect the AI's deductions, accept them with one tap, or manually override any field.
 
@@ -212,26 +233,34 @@ Provide output ONLY as a raw valid JSON object:
 - Password recovery via Firebase Auth email dispatch.
 
 ### 2. Student Module
-- **Dashboard**: Real-time KPI summary (Total, Pending, In-Progress, Resolved).
-- **Incident Reporter**: Photo capture, unique ID generator (`HF-YYYYMMDD-XXXX`), and Gemini AI preview.
-- **Progress Tracker**: 5-step visual pipeline with timestamped updates and two-way follow-up communication.
+- **Active Dashboard & Pull-to-Refresh**: Real-time KPI summary (Total, Pending, In-Progress, Resolved) showing active unresolved complaints only, with swipe-down `PullToRefreshContainer` and clean top-bar navigation (History, Notifications, Profile; Logout centralized in Profile).
+- **Resolved History Screen**: Dedicated `ResolvedHistoryScreen` accessible from the top bar, section header, or Resolved KPI card so resolved complaints move off the Home page automatically.
+- **Incident Reporter**: Photo capture, unique ID generator (`HF-YYYYMMDD-XXXX`), and Gemini AI diagnostics preview.
+- **Complaint Removal**: Reporting students can delete/remove their submitted complaints with confirmation from either the dashboard card or `ComplaintTrackingScreen`.
+- **Progress Tracker & Two-Way Chat**: 5-step visual pipeline paired with `ComplaintChatCard` backed by `complaints/{complaintId}/messages`, delivering real-time notifications to Wardens and Admins.
 - **Feedback Rating**: 1-to-5 star rating sheet for resolved complaints.
 
 ### 3. Admin Module
-- **Campus Command Center**: Real-time overview of all hostel incidents across campus.
+- **Campus Command Center**: Real-time overview of active campus complaints with swipe-down pull-to-refresh and a dedicated **Resolved History** screen (`AdminHistory`).
 - **Urgent Issue Alert**: Red emergency banner highlighting high-priority unresolved incidents.
 - **Multi-Filter Engine**: Filter dynamically by Category, Urgency, Status, and Hostel.
-- **Department Dispatch**: Modal dialog to allocate specialized wings and technician names.
+- **Department Dispatch & Chat**: Modal dialog to allocate specialized wings and technician names, plus `ComplaintChatCard` in `AdminComplaintDetailScreen` to reply directly to students.
 
 ### 4. Warden Module
-- **Hostel-Scoped Oversight**: Restricted view of complaints originating within the warden's assigned residence.
+- **Hostel-Scoped Oversight**: Restricted view of active complaints originating within the warden's assigned residence, with swipe-down pull-to-refresh and a **Resolved History** screen (`WardenHistory`).
 - **Block Breakdown**: Quick filter chips across Block A, Block B, Block C, and Block D.
-- **Local Dispatch**: Wardens can assign local maintenance staff and update resolution statuses directly.
+- **Local Dispatch & Chat**: Wardens can assign local maintenance staff, update resolution statuses, and message students directly from `WardenComplaintDetailScreen`.
 
-### 5. Notification Module
-- Live unread notification counter badge on the Student Dashboard.
-- Deep-linking notifications taking users directly to ticket details.
-- Background heads-up FCM push notifications.
+### 5. Notification & Background Sync Module
+- **Read-State Management**: Working per-item **"Mark as read"** and top-bar **"Mark All Read"** actions in `NotificationScreen`, keyed by Firestore document ID with explicit `@PropertyName("isRead")`.
+- **Deep Linking**: Tapping notifications routes users directly to their role's complaint detail/tracking view.
+- **Closed-App Alert Delivery**:
+  - `HostelFixSyncService` (sticky `dataSync` foreground service) keeps `NotificationSyncManager` active even after closing the app.
+  - `NotificationPollWorker` (WorkManager 15-minute periodic fallback) with `SharedPreferences` (`hostelfix_notified_prefs`) deduplication.
+  - `HostelFixMessagingService` + `functions/index.js` (`sendPushOnNotificationCreated` Cloud Function) for instant FCM pushes when deployed.
+
+### 6. Bulk User Onboarding Utility
+- [scripts/import_users.py](file:///e:/Android%20Hostel%20fix/scripts/import_users.py) reads rosters from CSV (e.g., [scripts/users_template.csv](file:///e:/Android%20Hostel%20fix/scripts/users_template.csv)), creates/signs in Firebase Auth accounts, and writes corresponding `users/{uid}` Firestore documents automatically.
 
 ---
 
@@ -241,12 +270,13 @@ Security is implemented in depth at both the presentation layer and the database
 
 1. **Presentation Routing**: Jetpack Compose `NavGraph` redirects users strictly to their permitted portal based on their authenticated `UserRole`.
 2. **Firestore Security Rules ([firestore.rules](file:///e:/Android%20Hostel%20fix/firestore.rules))**:
-   - Students are restricted to reading and writing documents where `studentId == request.auth.uid`.
-   - Modifying `assignedTo`, `department`, or advancing status beyond `SUBMITTED` is restricted to users with `ADMIN` or `WARDEN` roles.
-   - Profile records under `users/{uid}` can only be created by the authenticated owner.
+   - Helper `userDocExists()` prevents null-evaluation errors when checking `ADMIN` or `WARDEN` roles.
+   - Students can read/delete their own complaints (`studentId == request.auth.uid`), update complaints in `Submitted`/`Resolved` states, and read/create chat messages under `complaints/{complaintId}/messages` for their own tickets.
+   - Modifying `assignedTo`, `department`, or advancing status across workflow stages is restricted to users with `ADMIN` or `WARDEN` roles.
+   - Profile records under `users/{uid}` can only be created by the authenticated owner; notifications can only be read, acknowledged (`isRead`), and deleted by the recipient (`userId == request.auth.uid`).
 3. **Storage Security Rules ([storage.rules](file:///e:/Android%20Hostel%20fix/storage.rules))**:
-   - Uploads are strictly validated to ensure file size is under 5MB and `contentType` conforms to valid image formats (`image/*`).
-4. **Secret Key Safety**: Gemini API keys are never hardcoded in source code; they are injected during Gradle builds via `local.properties`.
+   - Uploads are strictly validated to ensure file size is under 5MB (complaint photos) or 3MB (profile photos) and `contentType` conforms to valid image formats (`image/*`).
+4. **Secret Key Safety**: `local.properties` (`GEMINI_API_KEY`) and `app/google-services.json` are excluded from version control via [.gitignore](file:///e:/Android%20Hostel%20fix/.gitignore); Gemini keys are injected at compile time via `BuildConfig.GEMINI_API_KEY`, and only `.example` templates are tracked in Git.
 
 ---
 
